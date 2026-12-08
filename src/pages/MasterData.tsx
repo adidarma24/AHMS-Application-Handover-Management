@@ -5,7 +5,8 @@ import Card from '../components/ui/Card'
 import Badge from '../components/ui/Badge'
 import Button from '../components/ui/Button'
 import { Modal, ConfirmModal } from '../components/ui/Modal'
-import { APPLICATION_CATEGORIES } from '../lib/categories'
+import EmptyState from '../components/ui/EmptyState'
+import { criticalityBadgeVariant } from '../lib/statusColors'
 
 interface Props {
   appState: AppState
@@ -37,8 +38,6 @@ const inputCls = (err?: string) =>
   `w-full px-3 py-2 rounded-lg border text-sm text-gray-900 bg-white outline-none focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400 transition-colors ${
     err ? 'border-red-400' : 'border-gray-300'
   }`
-
-const critBadgeVariant = (c: string) => c.toLowerCase() as 'critical' | 'high' | 'medium' | 'low'
 
 export default function MasterData({ appState, onUpdateState }: Props) {
   const [section, setSection] = useState<Section>('pic')
@@ -147,13 +146,11 @@ export default function MasterData({ appState, onUpdateState }: Props) {
   }
 
   function handleSaveChecklist() {
-    const category = (formData.category || '').split(',').filter(Boolean)
     const item: ChecklistItem = {
       id: editId || `cl-${Date.now()}`,
       text: formData.text!.trim(),
       criticality: (formData.criticality || '').split(',').filter(Boolean) as Criticality[],
       required: formData.required === 'true',
-      ...(category.length > 0 ? { category } : {}),
     }
     const list = editId ? appState.checklistItems.map(c => (c.id === editId ? item : c)) : [...appState.checklistItems, item]
     onUpdateState({ checklistItems: list })
@@ -328,8 +325,8 @@ export default function MasterData({ appState, onUpdateState }: Props) {
                     ))}
                     {filteredUsers.length === 0 && (
                       <tr>
-                        <td colSpan={5} className="px-3 py-10 text-center text-gray-400 text-xs">
-                          Tidak ada user yang cocok dengan pencarian
+                        <td colSpan={5}>
+                          <EmptyState message="Tidak ada user yang cocok dengan pencarian" />
                         </td>
                       </tr>
                     )}
@@ -366,16 +363,11 @@ export default function MasterData({ appState, onUpdateState }: Props) {
                   <tbody>
                     {filteredChecklist.map(ci => (
                       <tr key={ci.id} className="border-b border-gray-50 hover:bg-gray-50 last:border-b-0">
-                        <td className="px-3 py-2.5 text-gray-900 max-w-[360px]">
-                          {ci.text}
-                          {ci.category && ci.category.length > 0 && (
-                            <div className="text-[11px] text-indigo-500 mt-0.5">Khusus kategori: {ci.category.join(', ')}</div>
-                          )}
-                        </td>
+                        <td className="px-3 py-2.5 text-gray-900 max-w-[360px]">{ci.text}</td>
                         <td className="px-3 py-2.5">
                           <div className="flex gap-1 flex-wrap">
                             {ci.criticality.map(c => (
-                              <Badge key={c} variant={critBadgeVariant(c)}>{c}</Badge>
+                              <Badge key={c} variant={criticalityBadgeVariant(c) as any}>{c}</Badge>
                             ))}
                           </div>
                         </td>
@@ -385,7 +377,7 @@ export default function MasterData({ appState, onUpdateState }: Props) {
                         <td className="px-3 py-2.5">
                           <div className="flex gap-1.5">
                             <button
-                              onClick={() => openEdit(ci.id, { text: ci.text, criticality: ci.criticality.join(','), required: ci.required ? 'true' : 'false', category: (ci.category || []).join(',') })}
+                              onClick={() => openEdit(ci.id, { text: ci.text, criticality: ci.criticality.join(','), required: ci.required ? 'true' : 'false' })}
                               className="inline-flex items-center gap-1 text-xs text-gray-600 border border-gray-200 rounded-md px-2 py-1 hover:bg-gray-50"
                             >
                               <Pencil size={11} /> Edit
@@ -402,8 +394,8 @@ export default function MasterData({ appState, onUpdateState }: Props) {
                     ))}
                     {filteredChecklist.length === 0 && (
                       <tr>
-                        <td colSpan={4} className="px-3 py-10 text-center text-gray-400 text-xs">
-                          {search ? 'Tidak ada item yang cocok dengan pencarian' : 'Belum ada item checklist'}
+                        <td colSpan={4}>
+                          <EmptyState message={search ? 'Tidak ada item yang cocok dengan pencarian' : 'Belum ada item checklist'} />
                         </td>
                       </tr>
                     )}
@@ -506,31 +498,6 @@ export default function MasterData({ appState, onUpdateState }: Props) {
                   <option value="false">Opsional</option>
                 </select>
               </Field>
-              <Field label="Batasi ke Kategori Aplikasi tertentu (opsional)">
-                <div className="flex gap-x-3 gap-y-1.5 flex-wrap mt-1 max-h-32 overflow-y-auto pr-1">
-                  {APPLICATION_CATEGORIES.map(cat => {
-                    const current = (formData.category || '').split(',').filter(Boolean)
-                    const checked = current.includes(cat)
-                    return (
-                      <label key={cat} className="flex items-center gap-1.5 text-xs text-gray-700 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={e => {
-                            const updated = e.target.checked ? [...current, cat] : current.filter(x => x !== cat)
-                            f('category', updated.join(','))
-                          }}
-                          className="accent-indigo-600"
-                        />
-                        {cat}
-                      </label>
-                    )
-                  })}
-                </div>
-                <p className="text-xs text-gray-400 mt-1">
-                  Kosongkan supaya item ini berlaku untuk SEMUA kategori aplikasi (sesuai kritikalitasnya). Kalau dicentang, item cuma muncul untuk aplikasi dengan Kategori Aplikasi yang cocok.
-                </p>
-              </Field>
             </>
           )}
         </div>
@@ -624,8 +591,8 @@ function TableSection({
             ))}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={cols.length + 1} className="px-3 py-10 text-center text-gray-400 text-xs">
-                  {search ? 'Tidak ada data yang cocok dengan pencarian' : 'Belum ada data'}
+                <td colSpan={cols.length + 1}>
+                  <EmptyState message={search ? 'Tidak ada data yang cocok dengan pencarian' : 'Belum ada data'} />
                 </td>
               </tr>
             )}

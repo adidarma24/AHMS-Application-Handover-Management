@@ -1,8 +1,9 @@
 import { useMemo } from 'react'
-import { Mail, BadgeCheck, Building2, LogOut, ShieldCheck } from 'lucide-react'
+import { Mail, BadgeCheck, Building2, LogOut, ShieldCheck, Check } from 'lucide-react'
 import Card from '../components/ui/Card'
 import Button from '../components/ui/Button'
 import InstallCard from '../components/ui/InstallCard'
+import { ROLE_PERMISSIONS, ROLE_SCOPE_LABEL, PERMISSION_LABEL, PAGE_ACCESS } from '../lib/permissions'
 import type { AppState, Role } from '../types'
 
 interface Props {
@@ -14,7 +15,7 @@ interface Props {
 function Row({ icon: Icon, label, value }: { icon: any; label: string; value?: string }) {
   return (
     <div className="flex items-center gap-3 py-3 border-b border-gray-100 last:border-0">
-      <div className="w-9 h-9 rounded-lg bg-gray-100 flex items-center justify-center shrink-0">
+      <div className="w-9 h-9 rounded-lg bg-gray-100 flex items-center justify-center flex-shrink-0">
         <Icon size={16} className="text-gray-500" />
       </div>
       <div className="min-w-0">
@@ -56,7 +57,7 @@ export default function Profile({ appState, currentUser, onLogout }: Props) {
           className="px-5 py-6 flex items-center gap-4"
           style={{ background: 'linear-gradient(135deg, #1B3A6B, #2563EB)' }}
         >
-          <div className="w-16 h-16 rounded-full bg-white/15 border-2 border-white/20 flex items-center justify-center text-white text-lg font-bold shrink-0">
+          <div className="w-16 h-16 rounded-full bg-white/15 border-2 border-white/20 flex items-center justify-center text-white text-lg font-bold flex-shrink-0">
             {initials}
           </div>
           <div className="min-w-0">
@@ -76,6 +77,36 @@ export default function Profile({ appState, currentUser, onLogout }: Props) {
             />
           )}
         </div>
+      </Card>
+
+      <Card className="space-y-3">
+        <h3 className="text-sm font-semibold text-gray-900">Hak Akses Peran Anda</h3>
+        <div>
+          <p className="text-[11px] uppercase tracking-wider text-gray-400">Data yang bisa dilihat</p>
+          <p className="text-sm text-gray-700 mt-0.5">{ROLE_SCOPE_LABEL[currentUser.role]}</p>
+        </div>
+        <div>
+          <p className="text-[11px] uppercase tracking-wider text-gray-400 mb-1">Aksi yang diizinkan</p>
+          <ul className="space-y-1">
+            {ROLE_PERMISSIONS[currentUser.role].map(p => (
+              <li key={p} className="flex items-start gap-2 text-sm text-gray-700">
+                <Check size={14} className="text-emerald-600 mt-0.5 flex-shrink-0" />
+                {PERMISSION_LABEL[p]}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <p className="text-[11px] uppercase tracking-wider text-gray-400 mb-1">Halaman</p>
+          <p className="text-xs text-gray-500">
+            {(Object.keys(PAGE_ACCESS) as (keyof typeof PAGE_ACCESS)[])
+              .filter(pg => PAGE_ACCESS[pg].includes(currentUser.role))
+              .join(', ')}
+          </p>
+        </div>
+        <p className="text-xs text-gray-400">
+          Sesi berakhir otomatis setelah 30 menit tanpa aktivitas atau maksimal 8 jam. Login, perubahan data, dan akses ditolak dicatat di Audit Log.
+        </p>
       </Card>
 
       <InstallCard />

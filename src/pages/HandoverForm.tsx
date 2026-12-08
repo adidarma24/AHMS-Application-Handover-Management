@@ -13,7 +13,6 @@ import type { Page } from '../App'
 import Card from '../components/ui/Card'
 import Badge from '../components/ui/Badge'
 import Button from '../components/ui/Button'
-import { APPLICATION_CATEGORIES } from '../lib/categories'
 
 interface Props {
   appState: AppState
@@ -69,12 +68,8 @@ function calculateRiskScore(criticality: Criticality, goLiveDate: string) {
 }
 
 function riskMeta(score: number) {
-  // Threshold disamakan dengan RiskScoreBar/MyApplications/Reports/ApplicationDetail
-  // (70/50) — sebelumnya di sini masih pakai ambang lama (70/40), jadi skor
-  // yang sama bisa tampil "Sedang" di preview form ini tapi "Rendah" begitu
-  // aplikasi tersimpan dan dilihat di halaman lain.
   if (score >= 70) return { label: 'Tinggi', color: 'text-red-600', bg: 'bg-red-50', border: 'border-red-200', dot: '#dc2626' }
-  if (score >= 50) return { label: 'Sedang', color: 'text-amber-600', bg: 'bg-amber-50', border: 'border-amber-200', dot: '#d97706' }
+  if (score >= 40) return { label: 'Sedang', color: 'text-amber-600', bg: 'bg-amber-50', border: 'border-amber-200', dot: '#d97706' }
   return { label: 'Rendah', color: 'text-emerald-600', bg: 'bg-emerald-50', border: 'border-emerald-200', dot: '#16A34A' }
 }
 
@@ -91,7 +86,6 @@ export default function HandoverForm({ appState, currentUser, onNavigate, onAddA
     businessOwner: '',
     pic: currentUser.name,
     picOM: '',
-    reviewerTeknis: '',
     goLiveDate: '',
     technology: '',
     environment: '',
@@ -99,21 +93,27 @@ export default function HandoverForm({ appState, currentUser, onNavigate, onAddA
     vendor: '',
   })
 
-  // Daftar dokumen wajib sekarang benar-benar mengikuti "Konfigurasi Checklist"
-  // di Master Data (appState.checklistItems) — sebelumnya di sini ada array
-  // 14 dokumen yang di-hardcode terpisah, sehingga halaman Master Data
-  // mengklaim "perubahan di sini memengaruhi form handover" padahal
-  // sebenarnya TIDAK ngefek sama sekali (checklistItems tidak pernah dibaca
-  // di mana pun). Item generik (tanpa `category`) berlaku untuk semua
-  // aplikasi sesuai kritikalitasnya; item dengan `category` cuma muncul
-  // kalau Kategori Aplikasi yang dipilih cocok.
+  // Daftar dokumen wajib mengikuti Alur Utama poin 3 pada use case AHMS.
+  // Item yang menyangkut security/performance/backup tetap mengikuti kritikalitas,
+  // sisanya wajib untuk semua aplikasi.
   const docTypes = useMemo(
-    () =>
-      appState.checklistItems
-        .filter(ci => ci.criticality.includes(form.criticality))
-        .filter(ci => !ci.category || ci.category.includes(form.category))
-        .map(ci => ({ id: ci.id, name: ci.text, required: ci.required })),
-    [appState.checklistItems, form.criticality, form.category],
+    () => [
+      { id: 'd-new-1', name: 'Dokumen Arsitektur Aplikasi', required: true },
+      { id: 'd-new-2', name: 'Dokumen Desain Teknis', required: true },
+      { id: 'd-new-3', name: 'Dokumen Konfigurasi Environment', required: true },
+      { id: 'd-new-4', name: 'SOP Operasional', required: true },
+      { id: 'd-new-5', name: 'SOP Penanganan Gangguan (Incident Handling)', required: true },
+      { id: 'd-new-6', name: 'User Manual', required: true },
+      { id: 'd-new-7', name: 'Administrator Manual', required: true },
+      { id: 'd-new-8', name: 'Hasil UAT (User Acceptance Test)', required: true },
+      { id: 'd-new-9', name: 'Hasil Security Assessment / Vulnerability Assessment', required: form.criticality === 'Critical' || form.criticality === 'High' },
+      { id: 'd-new-10', name: 'Hasil Performance Test', required: form.criticality === 'Critical' || form.criticality === 'High' },
+      { id: 'd-new-11', name: 'Daftar Open Defect & Known Issue', required: true },
+      { id: 'd-new-12', name: 'Dokumen Backup & Recovery', required: form.criticality !== 'Low' },
+      { id: 'd-new-13', name: 'Daftar Kontak Vendor / Pihak Ketiga', required: true },
+      { id: 'd-new-14', name: 'Source Code Repository & Informasi Versioning', required: true },
+    ],
+    [form.criticality],
   )
 
   const [uploads, setUploads] = useState<Record<string, UploadState>>({})
@@ -127,16 +127,15 @@ export default function HandoverForm({ appState, currentUser, onNavigate, onAddA
 
   // Daftar PIC O&M diambil dari user aktif dengan role O&M Application Support,
   // supaya assignment reviewer O&M mengikuti input PM, bukan nilai statis.
-  const omStaff = useMemo(
-    () => appState.users.filter(u => u.role === 'O&M Application Support' && u.active),
+  // Business Owner juga dipilih dari user aktif ber-role Business Owner,
+  // sehingga nama yang tersimpan di aplikasi sama dengan akun yang bisa login & review.
+  const businessOwners = useMemo(
+    () => appState.users.filter(u => u.role === 'Business Owner' && u.active),
     [appState.users],
   )
 
-  // Sama seperti PIC O&M — reviewer teknis dipilih dari user aktif dengan
-  // role Reviewer Teknis, bukan nama hardcoded, supaya beban review tersebar
-  // dan bukan selalu jatuh ke satu orang yang sama.
-  const teknisReviewers = useMemo(
-    () => appState.users.filter(u => u.role === 'Reviewer Teknis' && u.active),
+  const omStaff = useMemo(
+    () => appState.users.filter(u => u.role === 'O&M Application Support' && u.active),
     [appState.users],
   )
 
@@ -144,10 +143,9 @@ export default function HandoverForm({ appState, currentUser, onNavigate, onAddA
     const e: Record<string, string> = {}
     if (!form.name.trim()) e.name = 'Nama aplikasi wajib diisi'
     if (!form.description.trim()) e.description = 'Deskripsi wajib diisi'
-    if (!form.businessOwner.trim()) e.businessOwner = 'Business Owner wajib diisi'
+    if (!form.businessOwner.trim()) e.businessOwner = 'Business Owner wajib dipilih'
     if (!form.pic.trim()) e.pic = 'PIC Project wajib diisi'
     if (!form.picOM.trim()) e.picOM = 'PIC O&M wajib diisi'
-    if (!form.reviewerTeknis.trim()) e.reviewerTeknis = 'Reviewer Teknis wajib dipilih'
     if (!form.goLiveDate) e.goLiveDate = 'Tanggal go-live wajib diisi'
     if (!form.technology.trim()) e.technology = 'Teknologi wajib diisi'
     if (!form.environment) e.environment = 'Environment wajib dipilih'
@@ -203,7 +201,7 @@ export default function HandoverForm({ appState, currentUser, onNavigate, onAddA
   function resetForm() {
     setStep(0)
     setSubmitted(false)
-    setForm({ name: '', description: '', criticality: 'Medium', businessOwner: '', pic: currentUser.name, picOM: '', reviewerTeknis: '', goLiveDate: '', technology: '', environment: '', category: '', vendor: '' })
+    setForm({ name: '', description: '', criticality: 'Medium', businessOwner: '', pic: currentUser.name, picOM: '', goLiveDate: '', technology: '', environment: '', category: '', vendor: '' })
     setUploads({})
     setUploadErrors({})
   }
@@ -229,7 +227,7 @@ export default function HandoverForm({ appState, currentUser, onNavigate, onAddA
       submittedDate: now,
       targetHandoverDate: form.goLiveDate,
       reviewers: [
-        { role: 'Reviewer Teknis', name: form.reviewerTeknis, status: 'pending' },
+        { role: 'Reviewer Teknis', name: 'Reza Firmansyah', status: 'pending' },
         { role: 'O&M Application Support', name: form.picOM, status: 'pending' },
         { role: 'Business Owner', name: form.businessOwner, status: 'pending' },
       ],
@@ -320,7 +318,7 @@ export default function HandoverForm({ appState, currentUser, onNavigate, onAddA
 
   if (submitted) {
     return (
-      <div className="max-w-lg mx-auto mt-8 sm:mt-16 px-4 text-center">
+      <div className="max-w-lg mx-auto mt-16 text-center">
         <div className="w-16 h-16 rounded-2xl bg-emerald-50 flex items-center justify-center mx-auto mb-5">
           <CheckCircle2 size={32} className="text-emerald-600" />
         </div>
@@ -329,9 +327,9 @@ export default function HandoverForm({ appState, currentUser, onNavigate, onAddA
           Aplikasi <strong className="text-gray-700">"{form.name}"</strong> telah diajukan dan statusnya sekarang{' '}
           <strong className="text-gray-700">"Waiting for O&M Review"</strong>
         </p>
-        <div className="flex flex-col sm:flex-row gap-3 justify-center">
-          <Button className="w-full sm:w-auto justify-center" onClick={() => onNavigate('app-detail', newAppId)}>Lihat Detail Aplikasi</Button>
-          <Button className="w-full sm:w-auto justify-center" variant="secondary" onClick={resetForm}>Ajukan Aplikasi Baru</Button>
+        <div className="flex gap-3 justify-center">
+          <Button onClick={() => onNavigate('app-detail', newAppId)}>Lihat Detail Aplikasi</Button>
+          <Button variant="secondary" onClick={resetForm}>Ajukan Aplikasi Baru</Button>
         </div>
       </div>
     )
@@ -344,13 +342,8 @@ export default function HandoverForm({ appState, currentUser, onNavigate, onAddA
         <p className="text-sm text-gray-500 mt-0.5">Isi formulir multi-step untuk mengajukan proses handover aplikasi ke O&M</p>
       </div>
 
-      {/* Stepper — di mobile label lengkap disembunyikan (hanya bulatan angka +
-          garis) supaya tidak overflow horizontal; label step aktif ditampilkan
-          ringkas di atasnya sebagai gantinya. */}
-      <p className="sm:hidden text-xs font-semibold text-indigo-600 mb-2">
-        Langkah {step + 1} dari {STEP_LABELS.length}: {STEP_LABELS[step]}
-      </p>
-      <div className="flex items-center mb-6 sm:mb-7">
+      {/* Stepper */}
+      <div className="flex items-center mb-7">
         {STEP_LABELS.map((label, i) => (
           <div key={i} className={`flex items-center ${i < STEP_LABELS.length - 1 ? 'flex-1' : ''}`}>
             <div className="flex items-center gap-2">
@@ -361,18 +354,18 @@ export default function HandoverForm({ appState, currentUser, onNavigate, onAddA
               >
                 {i < step ? '✓' : i + 1}
               </div>
-              <span className={`hidden sm:inline text-xs whitespace-nowrap ${i === step ? 'font-semibold text-indigo-600' : 'text-gray-500'}`}>
+              <span className={`text-xs whitespace-nowrap ${i === step ? 'font-semibold text-indigo-600' : 'text-gray-500'}`}>
                 {label}
               </span>
             </div>
             {i < STEP_LABELS.length - 1 && (
-              <div className={`flex-1 h-px mx-2 sm:mx-3 ${i < step ? 'bg-emerald-500' : 'bg-gray-200'}`} />
+              <div className={`flex-1 h-px mx-3 ${i < step ? 'bg-emerald-500' : 'bg-gray-200'}`} />
             )}
           </div>
         ))}
       </div>
 
-      <Card className="!p-4 sm:!p-7">
+      <Card className="!p-7">
         {/* Step 0: Data Aplikasi */}
         {step === 0 && (
           <div>
@@ -401,11 +394,14 @@ export default function HandoverForm({ appState, currentUser, onNavigate, onAddA
               <Field label="Kategori">
                 <select value={form.category} onChange={e => f('category', e.target.value)} className={inputCls()}>
                   <option value="">-- Pilih Kategori --</option>
-                  {APPLICATION_CATEGORIES.map(c => <option key={c}>{c}</option>)}
+                  {['Operations', 'Upstream', 'Production', 'Drilling', 'Integrity', 'HSE', 'Finance', 'Procurement', 'Supply Chain', 'Trading', 'Analytics', 'Geoscience', 'Geospatial', 'Asset', 'Maintenance', 'Laboratory', 'Compliance', 'HR', 'Document'].map(c => <option key={c}>{c}</option>)}
                 </select>
               </Field>
               <Field label="Business Owner *" error={errors.businessOwner}>
-                <input value={form.businessOwner} onChange={e => f('businessOwner', e.target.value)} placeholder="Nama business owner" className={inputCls(errors.businessOwner)} />
+                <select value={form.businessOwner} onChange={e => f('businessOwner', e.target.value)} className={inputCls(errors.businessOwner)}>
+                  <option value="">-- Pilih Business Owner --</option>
+                  {businessOwners.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}
+                </select>
               </Field>
               <Field label="PIC Project *" error={errors.pic}>
                 <select value={form.pic} onChange={e => f('pic', e.target.value)} className={inputCls(errors.pic)}>
@@ -420,15 +416,6 @@ export default function HandoverForm({ appState, currentUser, onNavigate, onAddA
                 </select>
                 <p className="text-xs text-gray-500 mt-1">
                   Penanggung jawab O&M yang akan menerima aplikasi ini setelah handover
-                </p>
-              </Field>
-              <Field label="Reviewer Teknis *" error={errors.reviewerTeknis}>
-                <select value={form.reviewerTeknis} onChange={e => f('reviewerTeknis', e.target.value)} className={inputCls(errors.reviewerTeknis)}>
-                  <option value="">-- Pilih Reviewer Teknis --</option>
-                  {teknisReviewers.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}
-                </select>
-                <p className="text-xs text-gray-500 mt-1">
-                  Akan meninjau aspek teknis & keamanan sebelum aplikasi disetujui
                 </p>
               </Field>
               <Field label="Target Go-Live *" error={errors.goLiveDate}>
@@ -476,14 +463,14 @@ export default function HandoverForm({ appState, currentUser, onNavigate, onAddA
         {/* Step 1: Upload Dokumen — pilih file langsung terupload (tanpa delay/spinner) */}
         {step === 1 && (
           <div>
-            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 sm:gap-4 mb-5">
+            <div className="flex items-start justify-between gap-4 mb-5">
               <div>
                 <h3 className="text-sm font-semibold text-gray-900">Step 2: Upload Dokumen</h3>
                 <p className="text-xs text-gray-500 mt-0.5">
                   {uploadedCount} dari {docTypes.length} dokumen terupload
                 </p>
               </div>
-              <div className="w-full sm:w-40 flex-shrink-0">
+              <div className="w-40 flex-shrink-0">
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-[11px] font-medium text-gray-500">Dokumen Wajib</span>
                   <span className={`text-[11px] font-bold ${requiredDocsUploaded ? 'text-emerald-600' : 'text-gray-500'}`}>
@@ -536,7 +523,7 @@ export default function HandoverForm({ appState, currentUser, onNavigate, onAddA
         {step === 2 && (
           <div>
             <h3 className="text-sm font-semibold text-gray-900 mb-4">Step 3: Ringkasan Pengajuan</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 bg-gray-50 rounded-lg p-4 mb-5">
+            <div className="grid grid-cols-2 gap-x-6 gap-y-3 bg-gray-50 rounded-lg p-4 mb-5">
               {[
                 ['Nama Aplikasi', form.name],
                 ['Kritikalitas', form.criticality],
@@ -544,22 +531,21 @@ export default function HandoverForm({ appState, currentUser, onNavigate, onAddA
                 ['Business Owner', form.businessOwner],
                 ['PIC Project', form.pic],
                 ['PIC O&M', form.picOM],
-                ['Reviewer Teknis', form.reviewerTeknis],
                 ['Target Go-Live', form.goLiveDate],
                 ['Environment', form.environment],
                 ['Teknologi', form.technology],
                 ['Vendor', form.vendor || 'Internal IT'],
               ].map(([label, value]) => (
-                <div key={label} className="min-w-0">
+                <div key={label}>
                   <div className="text-xs text-gray-500 font-medium">{label}</div>
-                  <div className="text-sm text-gray-900 font-medium break-words">{value}</div>
+                  <div className="text-sm text-gray-900 font-medium">{value}</div>
                 </div>
               ))}
-              <div className="sm:col-span-2">
+              <div className="col-span-2">
                 <div className="text-xs text-gray-500 font-medium">Deskripsi</div>
-                <div className="text-sm text-gray-900 break-words">{form.description}</div>
+                <div className="text-sm text-gray-900">{form.description}</div>
               </div>
-              <div className="sm:col-span-2">
+              <div className="col-span-2">
                 <div className="text-xs text-gray-500 font-medium">Dokumen Terupload</div>
                 <div className="text-sm text-gray-900">
                   {docTypes.filter(d => uploads[d.id]?.status === 'done').length} dari {docTypes.length} dokumen

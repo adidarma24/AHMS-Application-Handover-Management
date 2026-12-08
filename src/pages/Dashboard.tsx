@@ -2,15 +2,19 @@ import { useState, useEffect, useMemo } from "react";
 import {
   BarChart,
   Bar,
-  LineChart,
+  ComposedChart,
+  Area,
   Line,
   XAxis,
   YAxis,
+  CartesianGrid,
   Tooltip,
+  Legend,
   ResponsiveContainer,
   PieChart,
   Pie,
   Cell,
+  LabelList,
 } from "recharts";
 import {
   AppWindow,
@@ -25,15 +29,28 @@ import Card from "../components/ui/Card";
 import Badge from "../components/ui/Badge";
 import Button from "../components/ui/Button";
 import GoLiveCountdown from "../components/ui/GoLiveCountdown";
+import KpiCard from "../components/ui/KpiCard";
 import {
   SkeletonKPICards,
   SkeletonChartCard,
   SkeletonTableRows,
 } from "../components/ui/Skeleton";
+import {
+  STATUS_ORDER,
+  STATUS_SHORT_LABEL,
+  statusBadgeVariant,
+  statusColor,
+  criticalityBadgeVariant,
+} from "../lib/statusColors";
+import {
+  CHART_TOOLTIP_STYLE,
+  CHART_TOOLTIP_CURSOR,
+  CHART_GRID_STROKE,
+  CHART_NEUTRAL_FILL,
+} from "../lib/chartTheme";
+import { can } from "../lib/permissions";
 import type { AppState, Role } from "../types";
 import type { Page } from "../App";
-import { getEffectiveStatus } from "../lib/actionItemStatus";
-import { getEffectiveRiskScore } from "../lib/riskScore";
 
 interface Props {
   appState: AppState;
@@ -55,34 +72,7 @@ const MONTH_LABELS = [
   "Nov",
   "Des",
 ];
-
 const ANNUAL_TARGET = 100; // Disesuaikan dengan target di desain baru
-
-// Label pendek untuk sumbu X chart "Aplikasi per Status" — versi lengkapnya
-// ("Waiting for O&M Review", dst) kepanjangan untuk chart sekecil ini.
-const STATUS_SHORT_LABEL: Record<string, string> = {
-  Draft: "Draft",
-  "Waiting for O&M Review": "Waiting O&M",
-  "Under Technical Review": "Under Review",
-  Rejected: "Rejected",
-  Approved: "Approved",
-  "Handover Accepted": "Accepted",
-};
-
-// Sama seperti di MyApplications.tsx/Reports.tsx — dipakai supaya badge di
-// kartu "Aplikasi Perlu Perhatian" dapat warna yang benar (lihat catatan bug
-// di bawah).
-function getStatusVariant(status: string) {
-  switch (status) {
-    case "Draft": return "draft";
-    case "Waiting for O&M Review": return "waiting";
-    case "Under Technical Review": return "inprogress";
-    case "Rejected": return "rejected";
-    case "Approved": return "approved";
-    case "Handover Accepted": return "accepted";
-    default: return "default";
-  }
-}
 
 export default function Dashboard({
   appState,
@@ -111,15 +101,25 @@ export default function Dashboard({
     ).length;
     const overdueCount = apps.reduce(
       (sum, a) =>
-        sum + a.actionItems.filter((ai) => getEffectiveStatus(ai) === "overdue").length,
+        sum + a.actionItems.filter((ai) => ai.status === "overdue").length,
       0,
     );
-    const highRiskCount = apps.filter((a) => getEffectiveRiskScore(a) >= 50).length;
+    const highRiskCount = apps.filter((a) => a.riskScore >= 50).length;
     return { realisasi, backlog, overdueCount, highRiskCount };
   }, [apps]);
 
+  const progressPct = Math.round((kpi.realisasi / ANNUAL_TARGET) * 100) || 0;
+
   // KPI Cards dengan warna baru (Indigo theme)
-  const kpiCards = [
+  const kpiCards: {
+    label: string;
+    value: number;
+    sub: string;
+    icon: any;
+    color: string;
+    bg: string;
+    progress?: number;
+  }[] = [
     {
       label: "Total Target Handover",
       value: ANNUAL_TARGET,
@@ -131,10 +131,11 @@ export default function Dashboard({
     {
       label: "Realisasi",
       value: kpi.realisasi,
-      sub: `${Math.round((kpi.realisasi / ANNUAL_TARGET) * 100)}% dari target`,
+      sub: `${progressPct}% dari target`,
       icon: CheckCircle,
       color: "text-emerald-600",
       bg: "bg-emerald-50",
+      progress: progressPct,
     },
     {
       label: "Backlog",
@@ -162,12 +163,20 @@ export default function Dashboard({
     },
   ];
 
+  // Semua status ditampilkan (termasuk yang jumlahnya 0) supaya bentuk chart
+  // konsisten dan "peta" alur status tetap lengkap, bukan cuma status yang
+  // kebetulan sedang ada datanya.
   const statusDist = useMemo(() => {
     const map: Record<string, number> = {};
     apps.forEach((a) => {
       map[a.status] = (map[a.status] || 0) + 1;
     });
-    return Object.entries(map).map(([status, count]) => ({ status, count }));
+    return STATUS_ORDER.map((status) => ({
+      status,
+      label: STATUS_SHORT_LABEL[status],
+      count: map[status] || 0,
+      color: statusColor(status),
+    }));
   }, [apps]);
 
   const monthlyData = useMemo(() => {
@@ -182,7 +191,7 @@ export default function Dashboard({
           new Date(a.goLiveDate).getMonth() + 1 === month,
       ).length;
       // Target per bulan statis disesuaikan dengan contoh line chart baru (8)
-      return { month: label, realisasi: accepted, target: 8, submitted };
+      return { month: label, realisasi: accepted, target: 8, diajukan: submitted };
     });
   }, [apps]);
 
@@ -190,22 +199,20 @@ export default function Dashboard({
     const done = kpi.realisasi;
     const remaining = Math.max(ANNUAL_TARGET - done, 0);
     return [
-      { name: "Selesai", value: done, color: "#10b981" },
+      { name: "Selesai", value: done, color: "#4f46e5" },
       { name: "Backlog", value: remaining, color: "#e5e7eb" },
     ];
   }, [kpi.realisasi]);
-
-  const progressPct = Math.round((kpi.realisasi / ANNUAL_TARGET) * 100) || 0;
 
   const attentionApps = useMemo(() => {
     return apps
       .filter(
         (a) =>
-          getEffectiveRiskScore(a) >= 50 ||
+          a.riskScore >= 50 ||
           a.status === "Rejected" ||
-          a.actionItems.some((ai) => getEffectiveStatus(ai) === "overdue"),
+          a.actionItems.some((ai) => ai.status === "overdue"),
       )
-      .sort((a, b) => getEffectiveRiskScore(b) - getEffectiveRiskScore(a))
+      .sort((a, b) => b.riskScore - a.riskScore)
       .slice(0, 5); // Dibatasi 5 seperti contoh baru
   }, [apps]);
 
@@ -235,20 +242,20 @@ export default function Dashboard({
   if (loading) {
     return (
       <div className="space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="space-y-2">
             <div className="h-6 w-32 bg-gray-200 rounded-lg animate-pulse" />
             <div className="h-4 w-64 bg-gray-100 rounded-lg animate-pulse" />
           </div>
           <div className="h-9 w-40 bg-gray-200 rounded-lg animate-pulse" />
         </div>
-        {/* <SkeletonKPICards count={5} /> */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <SkeletonChartCard height={130} />
-          <SkeletonChartCard height={130} />
-          <SkeletonChartCard height={130} />
+        <SkeletonKPICards />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+          <SkeletonChartCard height={220} />
+          <SkeletonChartCard height={220} />
         </div>
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <SkeletonChartCard height={260} />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5">
           <div className="lg:col-span-2 bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
             <div className="px-5 py-4 border-b border-gray-100">
               <div className="h-4 w-40 bg-gray-200 rounded animate-pulse" />
@@ -276,65 +283,66 @@ export default function Dashboard({
             aplikasi hari ini.
           </p>
         </div>
-        {currentUser.role === "Project Manager" && (
-          <Button className="w-full sm:w-auto justify-center" onClick={() => onNavigate("handover-form")}>
+        {can(currentUser.role, "app.submit") && (
+          <Button
+            onClick={() => onNavigate("handover-form")}
+            className="w-full sm:w-auto justify-center"
+          >
             + Ajukan Handover Baru
           </Button>
         )}
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-4">
+      {/* KPI Cards — 2 kolom di HP, naik bertahap supaya tidak "meloncat"
+          dari 2 langsung ke 5 begitu masuk layar desktop besar */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
         {kpiCards.map((k) => (
-          <Card key={k.label} className="flex items-start gap-3">
-            <div
-              className={`w-9 h-9 rounded-lg ${k.bg} flex items-center justify-center flex-shrink-0`}
-            >
-              <k.icon size={17} className={k.color} />
-            </div>
-            <div>
-              <div className={`text-2xl font-bold font-mono ${k.color}`}>
-                {k.value}
-              </div>
-              <div className="text-xs font-medium text-gray-700 mt-0.5">
-                {k.label}
-              </div>
-              <div className="text-xs text-gray-400">{k.sub}</div>
-            </div>
-          </Card>
+          <KpiCard key={k.label} {...k} />
         ))}
       </div>
 
-      {/* Charts row */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {/* Donut */}
+      {/* Snapshot saat ini: progress terhadap target + distribusi status.
+          Ditaruh berdampingan (2 kolom mulai md) karena keduanya menjawab
+          pertanyaan yang sama: "posisi kita sekarang di mana". */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+        {/* Donut progress */}
         <Card className="flex flex-col">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h3 className="text-sm font-semibold text-gray-900">
-                Progress Handover
-              </h3>
-              <p className="text-xs text-gray-400">
-                Realisasi vs Target {new Date().getFullYear()}
-              </p>
-            </div>
+          <div className="mb-4">
+            <h3 className="text-sm font-semibold text-gray-900">
+              Progress Handover
+            </h3>
+            <p className="text-xs text-gray-400">
+              Realisasi vs target {new Date().getFullYear()}
+            </p>
           </div>
-          <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-6">
-            <PieChart width={120} height={120}>
-              <Pie
-                data={pieData}
-                dataKey="value"
-                innerRadius={36}
-                outerRadius={55}
-                startAngle={90}
-                endAngle={-270}
-              >
-                {pieData.map((e, i) => (
-                  <Cell key={i} fill={e.color} strokeWidth={0} />
-                ))}
-              </Pie>
-            </PieChart>
-            <div className="space-y-2">
+          <div className="flex-1 flex flex-col sm:flex-row items-center gap-6">
+            <div className="relative w-[140px] h-[140px] flex-shrink-0">
+              <PieChart width={140} height={140}>
+                <Pie
+                  data={pieData}
+                  dataKey="value"
+                  innerRadius={44}
+                  outerRadius={64}
+                  startAngle={90}
+                  endAngle={-270}
+                  paddingAngle={pieData[0].value > 0 && pieData[1].value > 0 ? 2 : 0}
+                  stroke="none"
+                >
+                  {pieData.map((e, i) => (
+                    <Cell key={i} fill={e.color} />
+                  ))}
+                </Pie>
+              </PieChart>
+              {/* Persentase di tengah donut, supaya angka utamanya langsung
+                  kebaca tanpa harus mencocokkan warna ke legenda */}
+              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                <span className="text-xl font-bold text-indigo-600 font-mono">
+                  {progressPct}%
+                </span>
+                <span className="text-[10px] text-gray-400">Progress</span>
+              </div>
+            </div>
+            <div className="space-y-2.5 w-full sm:w-auto">
               {pieData.map((d) => (
                 <div key={d.name} className="flex items-center gap-2">
                   <div
@@ -349,120 +357,151 @@ export default function Dashboard({
               ))}
               <div className="pt-2 border-t border-gray-100">
                 <span className="text-xs text-gray-400">
-                  Progress keseluruhan
+                  {kpi.realisasi} dari {ANNUAL_TARGET} target tahun ini
                 </span>
-                <div className="text-xl font-bold text-indigo-600 font-mono">
-                  {progressPct}%
-                </div>
               </div>
             </div>
           </div>
         </Card>
 
-        {/* Bar chart - Menggunakan warna Indigo #4f46e5 */}
+        {/* Distribusi status — bar horizontal, tiap status warnanya sama
+            dengan Badge yang dipakai di halaman lain (bukan lagi divertikal
+            dengan label dirotasi -15° yang susah dibaca, apalagi untuk label
+            panjang seperti "Waiting for O&M Review"). */}
         <Card>
-          <div className="mb-4">
+          <div className="mb-2">
             <h3 className="text-sm font-semibold text-gray-900">
               Aplikasi per Status
             </h3>
             <p className="text-xs text-gray-400">Distribusi status saat ini</p>
           </div>
-          <ResponsiveContainer width="100%" height={130}>
-            <BarChart data={statusDist} barSize={24} margin={{ top: 5, right: 8, bottom: 5, left: 8 }}>
+          <ResponsiveContainer width="100%" height={220}>
+            <BarChart
+              data={statusDist}
+              layout="vertical"
+              margin={{ top: 4, right: 24, bottom: 4, left: 0 }}
+              barCategoryGap="22%"
+            >
+              <CartesianGrid horizontal={false} stroke={CHART_GRID_STROKE} />
               <XAxis
-                dataKey="status"
-                tick={{ fontSize: 9, fill: "#9ca3af" }}
-                axisLine={false}
-                tickLine={false}
-                interval={0}
-                angle={-15}
-                textAnchor="end"
-                height={30}
-                // Label status penuh ("Waiting for O&M Review", "Under Technical
-                // Review", dst) kepanjangan buat ruang sekecil ini — dengan
-                // angle -15 derajat, huruf awalnya kepotong di tepi kiri chart
-                // (mis. "Handover Accepted" tampil "ver Accepted"). Dipendekkan
-                // dulu di sini, bukan andalkan sudut kemiringan supaya muat.
-                tickFormatter={(status: string) => STATUS_SHORT_LABEL[status] || status}
-              />
-              <YAxis
+                type="number"
+                allowDecimals={false}
                 tick={{ fontSize: 10, fill: "#9ca3af" }}
                 axisLine={false}
                 tickLine={false}
-                width={24}
-                allowDecimals={false}
+              />
+              <YAxis
+                type="category"
+                dataKey="label"
+                width={92}
+                tick={{ fontSize: 10.5, fill: "#4b5563" }}
+                axisLine={false}
+                tickLine={false}
               />
               <Tooltip
-                contentStyle={{
-                  fontSize: 12,
-                  borderRadius: 8,
-                  border: "1px solid #e5e7eb",
-                  boxShadow: "0 4px 12px rgba(0,0,0,0.08)",
-                }}
-                cursor={{ fill: "#f3f4f6" }}
+                contentStyle={CHART_TOOLTIP_STYLE}
+                cursor={CHART_TOOLTIP_CURSOR}
+                labelFormatter={(_, payload) =>
+                  payload?.[0]?.payload?.status ?? ""
+                }
+                formatter={(value: number) => [`${value} aplikasi`, "Jumlah"]}
               />
-              <Bar dataKey="count" fill="#4f46e5" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="count" radius={[0, 4, 4, 0]} maxBarSize={18}>
+                {statusDist.map((d, i) => (
+                  <Cell key={i} fill={d.color} />
+                ))}
+                <LabelList
+                  dataKey="count"
+                  position="right"
+                  style={{ fontSize: 10.5, fill: "#374151", fontWeight: 600 }}
+                />
+              </Bar>
             </BarChart>
-          </ResponsiveContainer>
-        </Card>
-
-        {/* Line chart - Menggunakan warna Indigo #4f46e5 */}
-        <Card>
-          <div className="mb-4">
-            <h3 className="text-sm font-semibold text-gray-900">
-              Tren Handover Bulanan
-            </h3>
-            <p className="text-xs text-gray-400">
-              Realisasi vs target per bulan
-            </p>
-          </div>
-          <ResponsiveContainer width="100%" height={130}>
-            <LineChart data={monthlyData}>
-              <XAxis
-                dataKey="month"
-                tick={{ fontSize: 10, fill: "#9ca3af" }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <YAxis
-                tick={{ fontSize: 10, fill: "#9ca3af" }}
-                axisLine={false}
-                tickLine={false}
-                width={24}
-                allowDecimals={false}
-              />
-              <Tooltip
-                contentStyle={{
-                  fontSize: 12,
-                  borderRadius: 8,
-                  border: "1px solid #e5e7eb",
-                  boxShadow: "0 4px 12px rgba(0,0,0,0.08)",
-                }}
-              />
-              <Line
-                type="monotone"
-                dataKey="realisasi"
-                stroke="#4f46e5"
-                strokeWidth={2}
-                dot={{ r: 3, fill: "#4f46e5" }}
-                name="Realisasi"
-              />
-              <Line
-                type="monotone"
-                dataKey="target"
-                stroke="#e5e7eb"
-                strokeWidth={2}
-                strokeDasharray="4 2"
-                dot={false}
-                name="Target"
-              />
-            </LineChart>
           </ResponsiveContainer>
         </Card>
       </div>
 
+      {/* Tren bulanan — full width supaya 12 bulan tidak berdesakan seperti
+          sebelumnya (dulu cuma 1/3 lebar & tinggi 130px). Sekarang juga
+          menampilkan "Diajukan" (data submittedDate yang sebelumnya dihitung
+          tapi tidak pernah ditampilkan) di samping Realisasi vs Target,
+          supaya kelihatan gap antara pengajuan dan penyelesaian handover. */}
+      <Card>
+        <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-gray-900">
+              Tren Handover Bulanan
+            </h3>
+            <p className="text-xs text-gray-400">
+              Diajukan vs realisasi vs target per bulan
+            </p>
+          </div>
+        </div>
+        <ResponsiveContainer width="100%" height={280}>
+          <ComposedChart
+            data={monthlyData}
+            margin={{ top: 8, right: 8, bottom: 0, left: -16 }}
+          >
+            <defs>
+              <linearGradient id="dashRealisasiFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#4f46e5" stopOpacity={0.35} />
+                <stop offset="100%" stopColor="#4f46e5" stopOpacity={0.02} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid vertical={false} stroke={CHART_GRID_STROKE} />
+            <XAxis
+              dataKey="month"
+              tick={{ fontSize: 11, fill: "#9ca3af" }}
+              axisLine={false}
+              tickLine={false}
+            />
+            <YAxis
+              tick={{ fontSize: 11, fill: "#9ca3af" }}
+              axisLine={false}
+              tickLine={false}
+              width={28}
+              allowDecimals={false}
+            />
+            <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
+            <Legend
+              verticalAlign="top"
+              align="right"
+              iconType="circle"
+              iconSize={8}
+              wrapperStyle={{ fontSize: 11, color: "#6b7280" }}
+            />
+            <Bar
+              dataKey="diajukan"
+              name="Diajukan"
+              fill={CHART_NEUTRAL_FILL}
+              radius={[3, 3, 0, 0]}
+              barSize={14}
+            />
+            <Area
+              type="monotone"
+              dataKey="realisasi"
+              name="Realisasi"
+              stroke="#4f46e5"
+              strokeWidth={2}
+              fill="url(#dashRealisasiFill)"
+              dot={{ r: 3, fill: "#4f46e5", strokeWidth: 0 }}
+              activeDot={{ r: 5 }}
+            />
+            <Line
+              type="monotone"
+              dataKey="target"
+              name="Target/bulan"
+              stroke="#9ca3af"
+              strokeWidth={1.5}
+              strokeDasharray="4 3"
+              dot={false}
+            />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </Card>
+
       {/* Bottom row */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5">
         {/* Attention cards — ala ITSM "Needs Attention": kartu + countdown live, bukan tabel statis */}
         <div className="lg:col-span-2">
           <Card padding={false}>
@@ -478,7 +517,7 @@ export default function Dashboard({
               </div>
               <button
                 onClick={() => onNavigate("my-applications")}
-                className="text-xs text-indigo-600 hover:underline flex items-center gap-1"
+                className="text-xs text-indigo-600 hover:underline flex items-center gap-1 flex-shrink-0"
               >
                 Lihat semua <ChevronRight size={12} />
               </button>
@@ -489,9 +528,8 @@ export default function Dashboard({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {attentionApps.map((app) => {
                     const overdueCount = app.actionItems.filter(
-                      (ai) => getEffectiveStatus(ai) === "overdue",
+                      (ai) => ai.status === "overdue",
                     ).length;
-                    const risk = getEffectiveRiskScore(app);
                     return (
                       <button
                         key={app.id}
@@ -511,9 +549,7 @@ export default function Dashboard({
                               {app.pic}
                             </div>
                           </div>
-                          <Badge
-                            variant={getStatusVariant(app.status) as any}
-                          >
+                          <Badge variant={statusBadgeVariant(app.status) as any}>
                             {app.status}
                           </Badge>
                         </div>
@@ -524,7 +560,7 @@ export default function Dashboard({
                         />
 
                         <div className="flex items-center gap-2 flex-wrap">
-                          <Badge variant={app.criticality.toLowerCase() as any}>
+                          <Badge variant={criticalityBadgeVariant(app.criticality) as any}>
                             {app.criticality}
                           </Badge>
                           {overdueCount > 0 && (
@@ -534,14 +570,14 @@ export default function Dashboard({
                           )}
                           <span
                             className={`ml-auto text-xs font-bold font-mono flex-shrink-0 ${
-                              risk >= 70
+                              app.riskScore >= 70
                                 ? "text-red-600"
-                                : risk >= 50
+                                : app.riskScore >= 50
                                   ? "text-amber-600"
                                   : "text-gray-400"
                             }`}
                           >
-                            Risk {risk}
+                            Risk {app.riskScore}
                           </span>
                         </div>
                       </button>
@@ -563,11 +599,14 @@ export default function Dashboard({
             <h3 className="text-sm font-semibold text-gray-900">
               Aktivitas Terkini
             </h3>
-            <button className="text-xs text-indigo-600 hover:underline">
+            <button
+              onClick={() => onNavigate("action-items")}
+              className="text-xs text-indigo-600 hover:underline"
+            >
               Semua
             </button>
           </div>
-          <div className="space-y-3 overflow-y-auto flex-1">
+          <div className="space-y-3 overflow-y-auto flex-1 max-h-72 lg:max-h-none">
             {activity.map((a, i) => (
               <button
                 key={i}
@@ -577,7 +616,7 @@ export default function Dashboard({
                 <span className="text-base leading-none mt-0.5 flex-shrink-0">
                   {activityIcon(a.action)}
                 </span>
-                <div>
+                <div className="min-w-0">
                   <p className="text-gray-700 leading-snug">
                     <span className="font-medium">{a.appName}</span>: {a.action}
                     {a.user ? ` — ${a.user}` : ""}

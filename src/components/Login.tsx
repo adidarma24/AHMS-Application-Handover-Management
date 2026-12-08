@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import type { Role } from '../types'
+import { logAudit } from '../lib/audit'
+import type { Role, User } from '../types'
 
 const ROLES: { role: Role; name: string; desc: string }[] = [
   { role: 'Project Manager', name: 'Andi Pratama', desc: 'Ajukan & kelola handover aplikasi' },
@@ -12,19 +13,40 @@ const ROLES: { role: Role; name: string; desc: string }[] = [
 
 interface Props {
   onLogin: (role: Role, name: string) => void
+  users: User[]
+  notice?: string | null
 }
 
-export default function Login({ onLogin }: Props) {
+export default function Login({ onLogin, users, notice }: Props) {
   const [selectedRole, setSelectedRole] = useState<Role>('Project Manager')
+  const [selectedName, setSelectedName] = useState(ROLES[0].name)
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
 
   const chosen = ROLES.find(r => r.role === selectedRole)!
+  const roleUsers = users.filter(u => u.role === selectedRole && u.active)
+
+  function handleRoleChange(role: Role) {
+    const list = users.filter(u => u.role === role && u.active)
+    const defaultName = ROLES.find(r => r.role === role)?.name
+    setSelectedRole(role)
+    setSelectedName(list.find(u => u.name === defaultName)?.name ?? list[0]?.name ?? '')
+    setError('')
+  }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!password.trim()) { setError('Password tidak boleh kosong'); return }
-    onLogin(selectedRole, chosen.name)
+    if (!password.trim()) {
+      logAudit({ user: selectedName || '(belum dipilih)', role: selectedRole, category: 'auth', result: 'failure', action: 'Login gagal: password kosong' })
+      setError('Password tidak boleh kosong')
+      return
+    }
+    if (!selectedName) {
+      logAudit({ user: '(tidak ada)', role: selectedRole, category: 'auth', result: 'failure', action: 'Login gagal: tidak ada pengguna aktif untuk role ini' })
+      setError('Tidak ada pengguna aktif untuk role ini')
+      return
+    }
+    onLogin(selectedRole, selectedName)
   }
 
   return (
@@ -79,6 +101,12 @@ export default function Login({ onLogin }: Props) {
             Masuk ke Sistem
           </h2>
 
+          {notice && (
+            <div style={{ background: '#fffbeb', border: '1px solid #fde68a', color: '#b45309', borderRadius: 8, padding: '10px 12px', fontSize: 12, marginBottom: 16 }}>
+              {notice}
+            </div>
+          )}
+
           <form onSubmit={handleSubmit}>
             <div style={{ marginBottom: 16 }}>
               <label style={{ display: 'block', fontSize: 13, fontWeight: 500, color: '#374151', marginBottom: 6 }}>
@@ -86,7 +114,7 @@ export default function Login({ onLogin }: Props) {
               </label>
               <select
                 value={selectedRole}
-                onChange={e => { setSelectedRole(e.target.value as Role); setError('') }}
+                onChange={e => handleRoleChange(e.target.value as Role)}
                 style={{
                   width: '100%', padding: '10px 12px', borderRadius: 8,
                   border: '1px solid #d1d5db', fontSize: 14, color: '#111827',
@@ -94,10 +122,28 @@ export default function Login({ onLogin }: Props) {
                 }}
               >
                 {ROLES.map(r => (
-                  <option key={r.role} value={r.role}>{r.role} — {r.name}</option>
+                  <option key={r.role} value={r.role}>{r.role}</option>
                 ))}
               </select>
               <p style={{ fontSize: 12, color: '#6b7280', marginTop: 6 }}>{chosen.desc}</p>
+            </div>
+
+            <div style={{ marginBottom: 16 }}>
+              <label style={{ display: 'block', fontSize: 13, fontWeight: 500, color: '#374151', marginBottom: 6 }}>
+                Pengguna
+              </label>
+              <select
+                value={selectedName}
+                onChange={e => { setSelectedName(e.target.value); setError('') }}
+                style={{
+                  width: '100%', padding: '10px 12px', borderRadius: 8,
+                  border: '1px solid #d1d5db', fontSize: 14, color: '#111827',
+                  background: 'white', outline: 'none', cursor: 'pointer',
+                }}
+              >
+                {roleUsers.length === 0 && <option value="">(tidak ada pengguna aktif)</option>}
+                {roleUsers.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}
+              </select>
             </div>
 
             <div style={{ marginBottom: 8 }}>

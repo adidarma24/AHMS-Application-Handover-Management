@@ -16,101 +16,67 @@ import {
   User,
   Check,
   FilePlus,
+  ScrollText,
   X,
 } from "lucide-react";
 import { Modal } from "../components/ui/Modal";
 import type { AppState, Role } from "../types";
 import type { Page } from "../App";
+import { canAccessPage } from "../lib/permissions";
 
 interface NavItem {
   id: Page;
   label: string;
   icon: any;
-  roles: Role[];
 }
 
-// Daftar menu disesuaikan dengan roles dari Layout lama Anda,
-// namun menggunakan icon dari desain baru
+// Daftar menu. Siapa yang boleh melihat tiap menu ditentukan terpusat di
+// lib/permissions.ts (PAGE_ACCESS), bukan di sini.
 const NAV_ITEMS: NavItem[] = [
   {
     id: "dashboard",
     label: "Dashboard",
     icon: LayoutDashboard,
-    roles: [
-      "Project Manager",
-      "O&M Application Support",
-      "Reviewer Teknis",
-      "Business Owner",
-      "Manager O&M",
-      "System Administrator",
-    ],
   },
   {
     id: "handover-form",
     label: "Ajukan Handover",
     icon: FilePlus,
-    roles: ["Project Manager"],
   },
   {
     id: "my-applications",
     label: "Aplikasi Saya",
     icon: AppWindow,
-    roles: [
-      "Project Manager",
-      "O&M Application Support",
-      "Business Owner",
-      "Manager O&M",
-      "System Administrator",
-    ],
   },
   {
     id: "review",
     label: "Review & Approval",
     icon: ClipboardList,
-    roles: [
-      "O&M Application Support",
-      "Reviewer Teknis",
-      "Business Owner",
-      "Manager O&M",
-    ],
   },
   {
     id: "action-items",
     label: "Action Items",
     icon: CheckSquare,
-    roles: [
-      "Project Manager",
-      "O&M Application Support",
-      "Reviewer Teknis",
-      "Business Owner",
-      "Manager O&M",
-      "System Administrator",
-    ],
   },
   {
     id: "documents",
     label: "Dokumen",
     icon: FileText,
-    roles: [
-      "Project Manager",
-      "O&M Application Support",
-      "Reviewer Teknis",
-      "Business Owner",
-      "Manager O&M",
-      "System Administrator",
-    ],
   },
   {
     id: "reports",
     label: "Laporan & Analytics",
     icon: BarChart3,
-    roles: ["Manager O&M", "System Administrator", "Business Owner"],
+  },
+  {
+    id: "audit-log",
+    label: "Audit Log",
+    icon: ScrollText,
   },
   {
     id: "master-data",
     label: "Master Data",
     icon: Settings,
-    roles: ["System Administrator"],
   },
 ];
 
@@ -164,7 +130,7 @@ export default function Layout({
 
   // Filter menu berdasarkan hak akses
   const visibleItems = NAV_ITEMS.filter((item) =>
-    item.roles.includes(currentUser.role),
+    canAccessPage(currentUser.role, item.id),
   );
 
   // Bottom nav mobile dibatasi 5 slot: 4 menu utama sesuai role + Profil.
@@ -271,7 +237,7 @@ export default function Layout({
     <div className="min-h-screen bg-gray-50">
       {/* ================= SIDEBAR (DESKTOP) ================= */}
       <aside
-        className="hidden lg:flex fixed left-0 top-0 h-full bg-white border-r border-gray-200 flex-col z-30 transition-all duration-200 print:hidden"
+        className="hidden lg:flex fixed left-0 top-0 h-full bg-white border-r border-gray-200 flex-col z-30 transition-all duration-200"
         style={{ width: collapsed ? 56 : 240 }}
       >
         {/* Logo */}
@@ -330,7 +296,7 @@ export default function Layout({
 
       {/* ================= TOPBAR ================= */}
       <header
-        className={`fixed top-0 right-0 left-0 h-14 bg-white border-b border-gray-200 flex items-center px-3 sm:px-5 gap-3 sm:gap-4 z-20 transition-all duration-200 print:hidden ${collapsed ? "lg:left-14" : "lg:left-60"}`}
+        className={`fixed top-0 right-0 left-0 h-14 bg-white border-b border-gray-200 flex items-center px-3 sm:px-5 gap-3 sm:gap-4 z-20 transition-all duration-200 ${collapsed ? "lg:left-14" : "lg:left-60"}`}
       >
         {/* Brand — cuma tampil di mobile, karena versi desktop sudah ada di sidebar */}
         <button
@@ -565,13 +531,13 @@ export default function Layout({
 
       {/* ================= MAIN CONTENT ================= */}
       <main
-        className={`transition-all duration-200 pt-14 h-screen flex flex-col pl-0 print:pt-0 print:pl-0 print:h-auto ${collapsed ? "lg:pl-14" : "lg:pl-60"}`}
+        className={`transition-all duration-200 pt-14 h-screen flex flex-col pl-0 ${collapsed ? "lg:pl-14" : "lg:pl-60"}`}
       >
-        <div className="p-4 sm:p-6 pb-24 lg:pb-6 overflow-y-auto flex-1 print:p-0 print:overflow-visible">{children}</div>
+        <div className="p-4 sm:p-6 pb-24 lg:pb-6 overflow-y-auto flex-1">{children}</div>
       </main>
 
       {/* ================= BOTTOM NAV (MOBILE) ================= */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-gray-200 grid grid-cols-5 items-stretch px-1 pb-[env(safe-area-inset-bottom)] print:hidden">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-gray-200 grid grid-cols-5 items-stretch px-1 pb-[env(safe-area-inset-bottom)]">
         {bottomNavItems.map((item) => {
           const active = currentPage === item.id;
           return (

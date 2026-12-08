@@ -4,8 +4,10 @@ import Card from '../components/ui/Card'
 import Badge from '../components/ui/Badge'
 import Button from '../components/ui/Button'
 import RiskScoreBar from '../components/ui/RiskScoreBar'
-import { getEffectiveRiskScore } from '../lib/riskScore'
-import { getEffectiveStatus } from '../lib/actionItemStatus'
+import Select from '../components/ui/Select'
+import EmptyState from '../components/ui/EmptyState'
+import { statusBadgeVariant, criticalityBadgeVariant, STATUS_ORDER } from '../lib/statusColors'
+import { can } from '../lib/permissions'
 import type { AppState, Role } from '../types'
 import type { Page } from '../App'
 
@@ -22,13 +24,8 @@ export default function MyApplications({ appState, currentUser, onNavigate }: Pr
   const [sortBy, setSortBy] = useState('submittedDate')
 
   const apps = useMemo(() => {
+    // Pembatasan data per role sudah dilakukan di App.tsx (lib/permissions.ts)
     let list = appState.applications
-
-    if (currentUser.role === 'Project Manager') {
-      list = list.filter(a => a.pic === currentUser.name)
-    } else if (currentUser.role === 'Business Owner') {
-      list = list.filter(a => a.businessOwner === currentUser.name)
-    }
 
     if (search) {
       const q = search.toLowerCase()
@@ -43,24 +40,11 @@ export default function MyApplications({ appState, currentUser, onNavigate }: Pr
     if (filterCrit !== 'all') list = list.filter(a => a.criticality === filterCrit)
 
     return list.sort((a, b) => {
-      if (sortBy === 'riskScore') return getEffectiveRiskScore(b) - getEffectiveRiskScore(a)
+      if (sortBy === 'riskScore') return b.riskScore - a.riskScore
       if (sortBy === 'name') return a.name.localeCompare(b.name)
       return new Date(b.submittedDate).getTime() - new Date(a.submittedDate).getTime()
     })
   }, [appState.applications, currentUser, search, filterStatus, filterCrit, sortBy])
-
-  // Helper pemetaan varian status badge
-  const getStatusVariant = (status: string) => {
-    switch (status) {
-      case 'Draft': return 'draft'
-      case 'Waiting for O&M Review': return 'waiting'
-      case 'Under Technical Review': return 'inprogress'
-      case 'Rejected': return 'rejected'
-      case 'Approved': return 'approved'
-      case 'Handover Accepted': return 'accepted'
-      default: return 'default'
-    }
-  }
 
   return (
     <div className="space-y-6">
@@ -72,7 +56,7 @@ export default function MyApplications({ appState, currentUser, onNavigate }: Pr
           </h1>
           <p className="text-sm text-gray-500 mt-0.5">{apps.length} aplikasi ditemukan</p>
         </div>
-        {currentUser.role === 'Project Manager' && (
+        {can(currentUser.role, 'app.submit') && (
           <Button onClick={() => onNavigate('handover-form')}>
             + Ajukan Handover
           </Button>
@@ -90,31 +74,19 @@ export default function MyApplications({ appState, currentUser, onNavigate }: Pr
             className="w-full pl-9 pr-3 py-2 rounded-lg border border-gray-200 bg-gray-50 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400 focus:bg-white transition-colors"
           />
         </div>
-        <select
-          value={filterStatus}
-          onChange={e => setFilterStatus(e.target.value)}
-          className="px-3 py-2 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400"
-        >
+        <Select value={filterStatus} onChange={e => setFilterStatus(e.target.value)}>
           <option value="all">Semua Status</option>
-          {['Draft', 'Waiting for O&M Review', 'Under Technical Review', 'Rejected', 'Approved', 'Handover Accepted'].map(s => <option key={s}>{s}</option>)}
-        </select>
-        <select
-          value={filterCrit}
-          onChange={e => setFilterCrit(e.target.value)}
-          className="px-3 py-2 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400"
-        >
+          {STATUS_ORDER.map(s => <option key={s}>{s}</option>)}
+        </Select>
+        <Select value={filterCrit} onChange={e => setFilterCrit(e.target.value)}>
           <option value="all">Semua Kritikalitas</option>
           {['Critical', 'High', 'Medium', 'Low'].map(c => <option key={c}>{c}</option>)}
-        </select>
-        <select
-          value={sortBy}
-          onChange={e => setSortBy(e.target.value)}
-          className="px-3 py-2 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400"
-        >
+        </Select>
+        <Select value={sortBy} onChange={e => setSortBy(e.target.value)}>
           <option value="submittedDate">Terbaru</option>
           <option value="riskScore">Risiko Tertinggi</option>
           <option value="name">Nama A-Z</option>
-        </select>
+        </Select>
       </Card>
 
       {/* Table */}
@@ -142,14 +114,14 @@ export default function MyApplications({ appState, currentUser, onNavigate }: Pr
                     <div className="text-xs text-gray-500 mt-0.5">{app.category} • {app.environment}</div>
                   </td>
                   <td className="px-5 py-3">
-                    <Badge variant={app.criticality.toLowerCase() as any}>
+                    <Badge variant={criticalityBadgeVariant(app.criticality) as any}>
                       {app.criticality}
                     </Badge>
                   </td>
                   <td className="px-5 py-3 text-gray-600 text-xs">{app.pic}</td>
                   <td className="px-5 py-3 text-gray-600 text-xs">{app.picOM}</td>
                   <td className="px-5 py-3">
-                    <Badge variant={getStatusVariant(app.status) as any}>
+                    <Badge variant={statusBadgeVariant(app.status) as any}>
                       {app.status}
                     </Badge>
                   </td>
@@ -157,12 +129,12 @@ export default function MyApplications({ appState, currentUser, onNavigate }: Pr
                     {app.goLiveDate}
                   </td>
                   <td className="px-5 py-3 min-w-[110px]">
-                    <RiskScoreBar score={getEffectiveRiskScore(app)} />
+                    <RiskScoreBar score={app.riskScore} />
                   </td>
                   <td className="px-5 py-3 text-xs">
-                    {app.actionItems.filter(a => getEffectiveStatus(a) === 'overdue').length > 0 ? (
+                    {app.actionItems.filter(a => a.status === 'overdue').length > 0 ? (
                       <span className="text-red-600 font-semibold">
-                        {app.actionItems.filter(a => getEffectiveStatus(a) === 'overdue').length} overdue
+                        {app.actionItems.filter(a => a.status === 'overdue').length} overdue
                       </span>
                     ) : (
                       <span className="text-gray-400">
@@ -182,8 +154,8 @@ export default function MyApplications({ appState, currentUser, onNavigate }: Pr
               ))}
               {apps.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="px-5 py-10 text-center text-gray-400 text-sm">
-                    Tidak ada aplikasi yang sesuai filter
+                  <td colSpan={9}>
+                    <EmptyState message="Tidak ada aplikasi yang sesuai filter" />
                   </td>
                 </tr>
               )}

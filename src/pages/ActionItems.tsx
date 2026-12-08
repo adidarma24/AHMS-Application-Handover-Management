@@ -4,8 +4,15 @@ import Card from '../components/ui/Card'
 import Badge from '../components/ui/Badge'
 import DueDateTimer from '../components/ui/DueDateTimer'
 import EscalationBadge from '../components/ui/EscalationBadge'
+import KpiCard from '../components/ui/KpiCard'
+import Select from '../components/ui/Select'
+import EmptyState from '../components/ui/EmptyState'
 import { getEscalation } from '../lib/escalation'
-import { getEffectiveStatus } from '../lib/actionItemStatus'
+import {
+  ACTION_ITEM_STATUS_LABEL,
+  actionItemBadgeVariant,
+  priorityBadgeVariant,
+} from '../lib/statusColors'
 import type { AppState, Role } from '../types'
 import type { Page } from '../App'
 
@@ -28,16 +35,16 @@ export default function ActionItems({ appState, currentUser, onNavigate }: Props
 
   const filtered = useMemo(() => {
     let list = allItems
-    if (filterStatus !== 'all') list = list.filter(ai => getEffectiveStatus(ai) === filterStatus)
+    if (filterStatus !== 'all') list = list.filter(ai => ai.status === filterStatus)
     if (filterPriority !== 'all') list = list.filter(ai => ai.priority === filterPriority)
     if (filterRequired === 'required') list = list.filter(ai => ai.required)
     if (currentUser.role === 'Project Manager') list = list.filter(ai => ai.pic === currentUser.name || ai.assignee === currentUser.name)
     return list
   }, [allItems, filterStatus, filterPriority, filterRequired, currentUser])
 
-  const overdueCount = filtered.filter(ai => getEffectiveStatus(ai) === 'overdue').length
-  const openCount = filtered.filter(ai => getEffectiveStatus(ai) === 'open').length
-  const doneCount = filtered.filter(ai => getEffectiveStatus(ai) === 'completed').length
+  const overdueCount = filtered.filter(ai => ai.status === 'overdue').length
+  const openCount = filtered.filter(ai => ai.status === 'open').length
+  const doneCount = filtered.filter(ai => ai.status === 'completed').length
   const escalatedCount = filtered.filter(ai => getEscalation(ai).escalated).length
 
   // Sama seperti kpiCards di Dashboard.tsx: icon dalam kotak warna + angka besar + label + sub
@@ -48,10 +55,6 @@ export default function ActionItems({ appState, currentUser, onNavigate }: Props
     { label: 'Completed', value: doneCount, sub: 'Sudah selesai', icon: CheckCircle, color: 'text-emerald-600', bg: 'bg-emerald-50' },
   ]
 
-  const priorityVariant = (p: string) => (p === 'high' ? 'high' : p === 'medium' ? 'medium' : 'low')
-  const statusVariant = (s: string) => (s === 'overdue' ? 'overdue' : s === 'completed' ? 'done' : 'open')
-  const statusLabel = (s: string) => (s === 'overdue' ? 'OVERDUE' : s === 'completed' ? 'DONE' : 'OPEN')
-
   return (
     <div className="space-y-6">
       {/* Header — sama persis dengan Dashboard.tsx */}
@@ -60,52 +63,31 @@ export default function ActionItems({ appState, currentUser, onNavigate }: Props
         <p className="text-sm text-gray-500 mt-0.5">Semua action item dari seluruh aplikasi</p>
       </div>
 
-      {/* Summary cards — pola sama dengan KPI Cards di Dashboard */}
+      {/* Summary cards */}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
         {summaryCards.map(s => (
-          <Card key={s.label} className="flex items-start gap-3">
-            <div className={`w-9 h-9 rounded-lg ${s.bg} flex items-center justify-center shrink-0`}>
-              <s.icon size={17} className={s.color} />
-            </div>
-            <div>
-              <div className={`text-2xl font-bold font-mono ${s.color}`}>{s.value}</div>
-              <div className="text-xs font-medium text-gray-700 mt-0.5">{s.label}</div>
-              <div className="text-xs text-gray-400">{s.sub}</div>
-            </div>
-          </Card>
+          <KpiCard key={s.label} {...s} />
         ))}
       </div>
 
       {/* Filters */}
       <div className="flex gap-3 flex-wrap">
-        <select
-          value={filterStatus}
-          onChange={e => setFilterStatus(e.target.value)}
-          className="px-3 py-2 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400"
-        >
+        <Select value={filterStatus} onChange={e => setFilterStatus(e.target.value)}>
           <option value="all">Semua Status</option>
           <option value="overdue">Overdue</option>
           <option value="open">Open</option>
           <option value="completed">Completed</option>
-        </select>
-        <select
-          value={filterPriority}
-          onChange={e => setFilterPriority(e.target.value)}
-          className="px-3 py-2 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400"
-        >
+        </Select>
+        <Select value={filterPriority} onChange={e => setFilterPriority(e.target.value)}>
           <option value="all">Semua Prioritas</option>
           <option value="high">High</option>
           <option value="medium">Medium</option>
           <option value="low">Low</option>
-        </select>
-        <select
-          value={filterRequired}
-          onChange={e => setFilterRequired(e.target.value)}
-          className="px-3 py-2 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400"
-        >
+        </Select>
+        <Select value={filterRequired} onChange={e => setFilterRequired(e.target.value)}>
           <option value="all">Semua Item</option>
           <option value="required">Wajib Saja</option>
-        </select>
+        </Select>
       </div>
 
       {/* List — struktur tabel sama dengan tabel "Aplikasi Perlu Perhatian" di Dashboard */}
@@ -124,16 +106,14 @@ export default function ActionItems({ appState, currentUser, onNavigate }: Props
               </tr>
             </thead>
             <tbody>
-              {filtered.map((ai, i) => {
-                const effStatus = getEffectiveStatus(ai)
-                return (
+              {filtered.map((ai, i) => (
                 <tr
                   key={i}
-                  className={`border-b border-gray-50 hover:bg-gray-50 ${effStatus === 'overdue' ? 'bg-red-50/40' : ''}`}
+                  className={`border-b border-gray-50 hover:bg-gray-50 ${ai.status === 'overdue' ? 'bg-red-50/40' : ''}`}
                 >
                   <td className="px-5 py-3">
                     <div className="flex items-center gap-1.5">
-                      <span className={`text-sm text-gray-900 ${effStatus === 'completed' ? 'line-through text-gray-400' : ''}`}>
+                      <span className={`text-sm text-gray-900 ${ai.status === 'completed' ? 'line-through text-gray-400' : ''}`}>
                         {ai.title}
                       </span>
                       {ai.required && <Badge variant="rejected">WAJIB</Badge>}
@@ -149,14 +129,14 @@ export default function ActionItems({ appState, currentUser, onNavigate }: Props
                   </td>
                   <td className="px-3 py-3 text-xs text-gray-600">{ai.assignee}</td>
                   <td className="px-3 py-3 whitespace-nowrap">
-                    <DueDateTimer dueDate={ai.dueDate} status={effStatus} />
+                    <DueDateTimer dueDate={ai.dueDate} status={ai.status} />
                   </td>
                   <td className="px-3 py-3">
-                    <Badge variant={priorityVariant(ai.priority)}>{ai.priority.toUpperCase()}</Badge>
+                    <Badge variant={priorityBadgeVariant(ai.priority)}>{ai.priority.toUpperCase()}</Badge>
                   </td>
                   <td className="px-3 py-3">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <Badge variant={statusVariant(effStatus)}>{statusLabel(effStatus)}</Badge>
+                      <Badge variant={actionItemBadgeVariant(ai.status)}>{ACTION_ITEM_STATUS_LABEL[ai.status]}</Badge>
                       <EscalationBadge item={ai} />
                     </div>
                   </td>
@@ -169,12 +149,11 @@ export default function ActionItems({ appState, currentUser, onNavigate }: Props
                     </button>
                   </td>
                 </tr>
-                )
-              })}
+              ))}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-5 py-10 text-center text-gray-400 text-xs">
-                    Tidak ada action item yang sesuai filter
+                  <td colSpan={7}>
+                    <EmptyState message="Tidak ada action item yang sesuai filter" />
                   </td>
                 </tr>
               )}

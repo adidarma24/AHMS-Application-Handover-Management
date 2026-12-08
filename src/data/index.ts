@@ -645,7 +645,7 @@ export const INITIAL_CHECKLIST_ITEMS: ChecklistItem[] = [
   { id: 'cl-023', text: 'Validasi akurasi data geospasial/pemetaan sudah dilakukan', criticality: ['Critical', 'High', 'Medium', 'Low'], category: ['Geospatial', 'Geoscience'], required: false },
 ]
 
-export const INITIAL_USERS: User[] = [
+const BASE_USERS: User[] = [
   { id: 'u-001', name: 'Andi Pratama', role: 'Project Manager', email: 'andi.pratama@energi.co.id', active: true },
   { id: 'u-002', name: 'Sari Dewi', role: 'O&M Application Support', email: 'sari.dewi@energi.co.id', active: true },
   { id: 'u-009', name: 'Yanto Prasetyo', role: 'O&M Application Support', email: 'yanto.p@energi.co.id', active: true },
@@ -658,6 +658,20 @@ export const INITIAL_USERS: User[] = [
   { id: 'u-007', name: 'Dewi Rahmawati', role: 'Project Manager', email: 'dewi.r@energi.co.id', active: true },
   { id: 'u-008', name: 'Nina Susanti', role: 'Project Manager', email: 'nina.s@energi.co.id', active: false },
 ]
+
+// Setiap Business Owner yang tercatat di data aplikasi otomatis punya akun,
+// supaya bisa muncul di dropdown pengajuan handover dan bisa login.
+const BUSINESS_OWNER_USERS: User[] = Array.from(new Set(INITIAL_APPS.map(a => a.businessOwner)))
+  .filter(name => !BASE_USERS.some(u => u.name === name))
+  .map((name, i) => ({
+    id: `u-bo-${String(i + 1).padStart(3, '0')}`,
+    name,
+    role: 'Business Owner' as const,
+    email: `${name.toLowerCase().replace(/[^a-z\s]/g, '').trim().replace(/\s+/g, '.')}@energi.co.id`,
+    active: true,
+  }))
+
+export const INITIAL_USERS: User[] = [...BASE_USERS, ...BUSINESS_OWNER_USERS]
 
 export const INITIAL_PIC_LIST: MasterPIC[] = [
   { id: 'p-001', name: 'Andi Pratama', email: 'andi.pratama@energi.co.id', department: 'IT Project', phone: '0812-1111-0001' },
